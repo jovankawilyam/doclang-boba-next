@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { authorizeAdminRole, normalizeAdminName } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
+import { encryptPassword, isPasswordVaultConfigured } from "@/lib/password-vault";
 import { isValidAdminPassword, MIN_ADMIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { validateAdminCsrf } from "@/lib/csrf";
 import { logAdminAction } from "@/lib/admin-audit";
@@ -27,8 +28,9 @@ export async function GET(request: NextRequest) {
       mustChangePassword: a.mustChangePassword,
       isSelf: a.id === auth.admin.id,
       lastLoginAt: a.lastLoginAt,
-      createdAt: a.createdAt,
-    })),
+       createdAt: a.createdAt,
+       hasEncryptedPassword: Boolean(a.passwordEncrypted),
+     })),
   });
   response.headers.set("Cache-Control", "no-store");
   return response;
@@ -72,25 +74,32 @@ export async function POST(request: NextRequest) {
     if (!normalizedName) {
       return NextResponse.json({ success: false, error: "Nama wajib diisi" }, { status: 400 });
     }
-    if (!isValidAdminPassword(password)) {
-      return NextResponse.json({ success: false, error: `Password minimal ${MIN_ADMIN_PASSWORD_LENGTH} karakter` }, { status: 400 });
-    }
-    if (!ROLES.includes(role as (typeof ROLES)[number])) {
+     if (!isValidAdminPassword(password)) {
+       return NextResponse.json({ success: false, error: `Password minimal ${MIN_ADMIN_PASSWORD_LENGTH} karakter` }, { status: 400 });
+     }
+     if (!isPasswordVaultConfigured()) {
+       return NextResponse.json({ success: false, error: "Password vault belum dikonfigurasi" }, { status: 503 });
+     }
+     if (!ROLES.includes(role as (typeof ROLES)[number])) {
       return NextResponse.json({ success: false, error: "Role tidak valid" }, { status: 400 });
     }
 
-    const account = await prisma.adminAccount.create({
-      data: {
-        username: trimmedUsername,
-        name: normalizedName,
-        unit,
-        email,
-        passwordHash: hashPassword(password),
-        role: role as (typeof ROLES)[number],
-        isActive,
-        mustChangePassword: true,
-      },
-    });
+     const account = await prisma.adminAccount.create({
+       data: {
+         username: trimmedUsername,
+         name: normalizedName,
+         unit,
+         email,
+         passwordHash: hashPassword(password),
+         role: role as (typeof ROLES)[number],
+         isActive,
+         mustChangePassword: true,
+       },
+     });
+     await prisma.adminAccount.update({
+       where: { id: account.id },
+       data: { passwordEncrypted: encryptPassword(password, account.id) },
+     });
 
     await logAdminAction({
       actorId: auth.admin.id,

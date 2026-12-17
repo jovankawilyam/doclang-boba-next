@@ -89,7 +89,7 @@ export default function AdminLoginPage() {
                 {loading ? "Memproses..." : <><LogIn className="h-4 w-4" /> Masuk</>}
               </button>
               <p className="text-center text-xs text-slate-400">
-                Lupa password? Hubungi superadmin untuk mereset password akun Anda.
+                Lupa password? <Link href="/admin/lupa-password" className="font-semibold text-[#005FAC] hover:underline">Reset melalui email</Link> atau hubungi superadmin.
               </p>
             </form>
 

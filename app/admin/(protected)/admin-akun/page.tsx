@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Eye } from "lucide-react";
 import { getAuthHeaders } from "@/lib/admin-fetch";
 import { isValidAdminPassword, MIN_ADMIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PasswordResultModal } from "@/components/admin/password-result-modal";
+import { PasswordRevealModal } from "@/components/admin/password-reveal-modal";
 
 type Role = "superadmin" | "kepala_kantor" | "kepala_bagian" | "karyawan";
 
@@ -21,6 +23,7 @@ type Account = {
   isSelf: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  hasEncryptedPassword: boolean;
 };
 
 const ROLE_OPTIONS: { value: Role; label: string }[] = [
@@ -193,6 +196,7 @@ function AccountRow({
   onEdit,
   onToggle,
   onResetPassword,
+  onRevealPassword,
   onDelete,
 }: {
   account: Account;
@@ -200,6 +204,7 @@ function AccountRow({
   onEdit: (account: Account) => void;
   onToggle: (account: Account) => void;
   onResetPassword: (account: Account) => void;
+  onRevealPassword: (account: Account) => void;
   onDelete: (account: Account) => void;
 }) {
   return (
@@ -230,6 +235,10 @@ function AccountRow({
         <button disabled={saving} onClick={() => onEdit(account)} className="rounded-xl border px-3 py-2 text-xs font-semibold transition hover:bg-slate-50 disabled:opacity-50">Edit</button>
         <button disabled={saving || account.isSelf} onClick={() => onToggle(account)} className="rounded-xl border px-3 py-2 text-xs font-semibold transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
           {account.isActive ? "Nonaktifkan" : "Aktifkan"}
+        </button>
+        <button disabled={saving || account.isSelf} onClick={() => onRevealPassword(account)} title={account.hasEncryptedPassword ? "Lihat password" : "Reset password terlebih dahulu"} aria-label={`Lihat password ${account.username}`} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+          <Eye className="mr-1 inline h-3.5 w-3.5" />
+          Lihat
         </button>
         <button disabled={saving || account.isSelf} onClick={() => onResetPassword(account)} className="rounded-xl border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50">
           Reset Password
@@ -263,6 +272,8 @@ export default function AdminAkunPage() {
   const [resetResult, setResetResult] = useState<{ username: string; name: string; email?: string; delivery: "manual" | "email"; emailSent: boolean; temporaryPassword?: string } | null>(null);
   const [confirmResetAccount, setConfirmResetAccount] = useState<Account | null>(null);
   const [resetDelivery, setResetDelivery] = useState<"manual" | "email">("manual");
+  const [revealAccount, setRevealAccount] = useState<Account | null>(null);
+  const [revealLoading, setRevealLoading] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState<Account | null>(null);
 
   const filteredAccounts = useMemo(() => {
@@ -401,6 +412,24 @@ export default function AdminAkunPage() {
     if (account.isSelf) return setError("Gunakan menu Ubah Password untuk akun sendiri");
     setResetDelivery(account.email ? "email" : "manual");
     setConfirmResetAccount(account);
+  }
+
+  async function revealPassword(currentPassword: string): Promise<string> {
+    if (!revealAccount) throw new Error("Akun tidak ditemukan");
+    setRevealLoading(true);
+    try {
+      const res = await fetch("/api/admin/accounts/reveal-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ id: revealAccount.id, currentPassword }),
+      });
+      if (redirectIfUnauthorized(res)) throw new Error("Sesi login berakhir");
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || "Gagal menampilkan password");
+      return json.data.password as string;
+    } finally {
+      setRevealLoading(false);
+    }
   }
 
   async function executeResetPassword(account: Account) {
@@ -566,14 +595,24 @@ export default function AdminAkunPage() {
                 account={account}
                 saving={saving}
                 onEdit={startEdit}
-                onToggle={toggleActive}
-                onResetPassword={handleResetPassword}
-                onDelete={handleDelete}
+                 onToggle={toggleActive}
+                 onResetPassword={handleResetPassword}
+                 onRevealPassword={setRevealAccount}
+                 onDelete={handleDelete}
               />
             ))}
           </div>
         )}
       </div>
+
+      {revealAccount && (
+        <PasswordRevealModal
+          account={revealAccount}
+          loading={revealLoading}
+          onReveal={revealPassword}
+          onClose={() => setRevealAccount(null)}
+        />
+      )}
 
       {resetResult && (
         <PasswordResultModal

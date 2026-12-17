@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import { authorizeAdminRole } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
+import { encryptPassword, isPasswordVaultConfigured } from "@/lib/password-vault";
 import { validateAdminCsrf } from "@/lib/csrf";
 import { consumeRateLimit, getRateLimitKey } from "@/lib/rate-limit";
 import { isEmailConfigured, sendTemporaryPasswordEmail } from "@/lib/email";
@@ -57,6 +58,9 @@ export async function POST(request: NextRequest) {
     if (!account.isActive) {
       return NextResponse.json({ success: false, error: "Aktifkan akun terlebih dahulu sebelum reset password" }, { status: 400 });
     }
+    if (!isPasswordVaultConfigured()) {
+      return NextResponse.json({ success: false, error: "Password vault belum dikonfigurasi" }, { status: 503 });
+    }
     const hasEmail = Boolean(account.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.email));
     if (delivery === "email" && !hasEmail) {
       return NextResponse.json({ success: false, error: "Akun belum memiliki email yang valid" }, { status: 400 });
@@ -66,8 +70,9 @@ export async function POST(request: NextRequest) {
     await prisma.adminAccount.update({
       where: { id },
       data: {
-        passwordHash: hashPassword(temporaryPassword),
-        mustChangePassword: true,
+         passwordHash: hashPassword(temporaryPassword),
+         passwordEncrypted: encryptPassword(temporaryPassword, id),
+         mustChangePassword: true,
         tempPasswordExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         lastLoginAt: null,
       },

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { authorizeAdminRole } from "@/lib/auth";
 import { verifyPassword, hashPassword } from "@/lib/password";
+import { encryptPassword, isPasswordVaultConfigured } from "@/lib/password-vault";
 import { isValidAdminPassword, MIN_ADMIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { validateAdminCsrf, ADMIN_CSRF_COOKIE } from "@/lib/csrf";
 import { ADMIN_SESSION_COOKIE } from "@/lib/admin-types";
@@ -43,15 +44,19 @@ export async function POST(request: NextRequest) {
     if (currentPassword === newPassword) {
       return NextResponse.json({ success: false, error: "Password baru harus berbeda dari password saat ini" }, { status: 400 });
     }
-    if (!isValidAdminPassword(newPassword)) {
-      return NextResponse.json({ success: false, error: `Password baru minimal ${MIN_ADMIN_PASSWORD_LENGTH} karakter` }, { status: 400 });
-    }
+     if (!isValidAdminPassword(newPassword)) {
+       return NextResponse.json({ success: false, error: `Password baru minimal ${MIN_ADMIN_PASSWORD_LENGTH} karakter` }, { status: 400 });
+     }
+     if (!isPasswordVaultConfigured()) {
+       return NextResponse.json({ success: false, error: "Password vault belum dikonfigurasi" }, { status: 503 });
+     }
 
-    await prisma.adminAccount.update({
+     await prisma.adminAccount.update({
       where: { id: admin.id },
       data: {
-        passwordHash: hashPassword(newPassword),
-        mustChangePassword: false,
+         passwordHash: hashPassword(newPassword),
+         passwordEncrypted: encryptPassword(newPassword, admin.id),
+         mustChangePassword: false,
         tempPasswordExpiresAt: null,
       },
     });

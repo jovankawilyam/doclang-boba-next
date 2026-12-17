@@ -246,8 +246,9 @@ model AdminAccount {
   username     String        @unique
   name         String
   unit         String        @default("")
-  passwordHash String
-  role         AdminRole
+  passwordHash       String
+  passwordEncrypted  String?
+  role               AdminRole
   isActive     Boolean       @default(true)
   lastLoginAt           DateTime?
   email                 String    @default("")

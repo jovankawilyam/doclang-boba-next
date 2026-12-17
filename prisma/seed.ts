@@ -3,6 +3,7 @@ import { PrismaNeon } from "@prisma/adapter-neon";
 import * as fs from "fs";
 import * as path from "path";
 import { hashPassword } from "../lib/password";
+import { encryptPassword } from "../lib/password-vault";
 import { normalizeAdminName } from "../lib/auth";
 import {
   KUITANSI_MAPPING,
@@ -38,6 +39,7 @@ async function ensureAdminAuthSchema() {
       "unit" TEXT NOT NULL DEFAULT '',
       "email" TEXT NOT NULL DEFAULT '',
       "passwordHash" TEXT NOT NULL,
+      "passwordEncrypted" TEXT,
       "role" "AdminRole" NOT NULL,
       "isActive" BOOLEAN NOT NULL DEFAULT TRUE,
       "lastLoginAt" TIMESTAMP(3),
@@ -46,6 +48,10 @@ async function ensureAdminAuthSchema() {
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "AdminAccount" ADD COLUMN IF NOT EXISTS "passwordEncrypted" TEXT
   `);
 
   await prisma.$executeRawUnsafe(`
@@ -191,7 +197,7 @@ async function seedAdminAccounts() {
           email: process.env.SEED_ADMIN_EMAIL ?? "",
           role: account.role,
           isActive: true,
-          ...(seedPassword ? { passwordHash: hashPassword(seedPassword) } : {}),
+          ...(seedPassword ? { passwordHash: hashPassword(seedPassword), passwordEncrypted: encryptPassword(seedPassword, existing.id) } : {}),
         },
       });
       console.log(
@@ -207,7 +213,7 @@ async function seedAdminAccounts() {
       continue;
     }
 
-    await prisma.adminAccount.create({
+    const created = await prisma.adminAccount.create({
       data: {
         username: account.username,
         name: normalizeAdminName(account.name),
@@ -216,6 +222,10 @@ async function seedAdminAccounts() {
         role: account.role,
         isActive: true,
       },
+    });
+    await prisma.adminAccount.update({
+      where: { id: created.id },
+      data: { passwordEncrypted: encryptPassword(seedPassword, created.id) },
     });
     console.log(`  Created admin '${account.username}'`);
   }
